@@ -1,0 +1,47 @@
+name: Build Nisha APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - name: ZIP kholo
+        run: unzip -q NishaAI_v27_source.zip
+      - name: Godot aur templates
+        working-directory: NishaAI
+        run: |
+          U=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fsLo /tmp/g.zip $U/Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsLo /tmp/t.tpz $U/Godot_v4.3-stable_export_templates.tpz
+          unzip -q /tmp/g.zip -d /tmp/godot
+          D=$HOME/.local/share/godot/export_templates/4.3.stable
+          mkdir -p $D && unzip -qj /tmp/t.tpz -d $D
+          mkdir -p android/build && unzip -q $D/android_source.zip -d android/build
+          chmod +x android/build/gradlew
+          python3 ci/setup.py
+          cp ci/export_presets.cfg .
+      - name: APK banao
+        working-directory: NishaAI
+        run: |
+          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname CN=Debug
+          mkdir -p $HOME/.config/godot
+          cat > $HOME/.config/godot/editor_settings-4.3.tres <<CFG
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          CFG
+          G=/tmp/godot/Godot_v4.3-stable_linux.x86_64
+          $G --headless --import || true
+          $G --headless --export-debug Android NishaAI.apk 2>&1 | tee build.log
+          test -s NishaAI.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: build-log, path: NishaAI/build.log, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        with: {name: NishaAI-apk, path: NishaAI/NishaAI.apk}
